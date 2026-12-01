@@ -51,7 +51,7 @@ const st=t=>$('st').textContent=t;
 let DEX=[];
 (async()=>{try{const d=await post({type:'perpDexs'});DEX=d.filter(x=>x&&x.name).map(x=>x.name)}catch(e){}
  if(!DEX.length)DEX=['xyz'];
- DEX.forEach(n=>$('dex').add(new Option(n,n)))})();
+ $('dex').add(new Option('principal (cripto)','main'));DEX.forEach(n=>$('dex').add(new Option(n,n)))})();
 
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 function atr(cs,n=14){const r=cs.slice(-n);return sum(r,(x)=>x.h-x.l)/r.length}
@@ -115,12 +115,12 @@ function copy(t){const x=document.createElement('textarea');x.value=t;document.b
 async function scan(){
  $('out').innerHTML='';st('Cargando mercados…');
  const P={tol:+$('tol').value,vr:+$('vr').value,age:+$('age').value,risk:+$('risk').value,fv:$('fv').checked};
- const dexes=$('dex').value?[$('dex').value]:DEX;let assets=[];
+ const sel=$('dex').value;const dexes=sel?[sel==='main'?'':sel]:DEX.concat($('cr').checked?['']:[]);let assets=[];
  for(const d of dexes){try{
   const [m,c]=await post({type:'metaAndAssetCtxs',dex:d});
   m.universe.forEach((u,i)=>{if(u.isDelisted)return;
    const base=u.name.split(':').pop().toUpperCase();
-   if(!$('cr').checked&&CRYPTO.has(base))return;
+   if(!$('cr').checked&&$('dex').value!=='main'&&CRYPTO.has(base))return;
    assets.push({name:u.name,mark:+c[i].markPx,vol:+c[i].dayNtlVlm})})}catch(e){}}
  assets.sort((a,b)=>b.vol-a.vol);assets=assets.slice(0,+$('top').value);
  if(!assets.length){st('No se pudo cargar ningún mercado. Revisa la conexión.');return}
