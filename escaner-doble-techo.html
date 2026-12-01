@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escáner doble techo 1h</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#252c36;--tx:#e6edf3;--mu:#8b97a5;--red:#ef5350;--grn:#26a69a;--amb:#e3b341}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,sans-serif;padding:12px}
+h1{font-size:18px;margin:0 0 10px}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.ctl label{display:flex;flex-direction:column;font-size:12px;color:var(--mu);gap:3px}
+.ctl input,.ctl select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:14px}
+.chk{flex-direction:row!important;align-items:center;gap:8px!important;font-size:13px!important;color:var(--tx)!important}
+button{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+button.go{background:var(--grn);border-color:var(--grn);color:#04120f;font-weight:600;grid-column:1/-1}
+#st{color:var(--mu);font-size:13px;margin:6px 0 10px}
+.card{background:var(--card);border-left:4px solid var(--red);border-radius:12px;padding:12px;margin-bottom:12px}
+.card.w{border-left-color:var(--amb)}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+.hd b{font-size:18px}
+.tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--red);color:#fff}
+.w .tag{background:var(--amb);color:#1a1300}
+.ds{color:var(--mu);font-size:13px;margin-bottom:8px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-bottom:8px}
+.g span{color:var(--mu)}
+svg{width:100%;height:auto;background:#0b0f14;border-radius:8px;margin-bottom:8px}
+.bt{display:flex;flex-wrap:wrap;gap:6px}
+.bt a{background:var(--grn);color:#04120f;text-decoration:none;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:600}
+.er{color:var(--amb)}
+</style></head><body>
+<h1>Doble techo con volumen menor (1h)</h1>
+<div class="ctl">
+ <label>Mercado (dex)<select id="dex"><option value="">Todos</option></select></label>
+ <label>Activos por volumen<input id="top" type="number" value="40" min="5" max="120"></label>
+ <label>Tolerancia entre máximos (ATR)<input id="tol" type="number" value="0.5" step="0.1"></label>
+ <label>Volumen 2.º / 1.º (máx)<input id="vr" type="number" value="0.7" step="0.05"></label>
+ <label>Antigüedad máx. señal (velas)<input id="age" type="number" value="3" min="0"></label>
+ <label>Riesgo por operación ($)<input id="risk" type="number" value="10"></label>
+ <label class="chk"><input id="fv" type="checkbox" checked>Exigir volumen menor</label>
+ <label class="chk"><input id="cr" type="checkbox">Incluir cripto</label>
+ <button class="go" id="go">Escanear</button>
+</div>
+<div id="st">Listo.</div>
+<div id="out"></div>
+<script>
+const API='https://api.hyperliquid.xyz/info',$=id=>document.getElementById(id);
+const post=b=>fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
+const CRYPTO=new Set('BTC ETH SOL XRP DOGE BNB ADA AVAX LINK SUI HYPE ZEC LTC DOT TON PEPE WIF AAVE UNI NEAR APT ARB OP TAO ENA FARTCOIN PUMP TRX XLM BCH ETC FIL ATOM INJ SEI TIA JUP ONDO WLD KAITO PENGU KPEPE KBONK KSHIB MON ASTER XMR DASH'.split(' '));
+const fmt=p=>p>=100?p.toFixed(2):p>=1?p.toFixed(3):p.toFixed(5);
+const st=t=>$('st').textContent=t;
+let DEX=[];
+(async()=>{try{const d=await post({type:'perpDexs'});DEX=d.filter(x=>x&&x.name).map(x=>x.name)}catch(e){}
+ if(!DEX.length)DEX=['xyz'];
+ DEX.forEach(n=>$('dex').add(new Option(n,n)))})();
+
+const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
+function atr(cs,n=14){const r=cs.slice(-n);return sum(r,(x)=>x.h-x.l)/r.length}
+
+function analyze(cs,mark,P){
+ const n=cs.length;if(n<60)return null;
+ const A=atr(cs);if(!(A>0))return null;
+ const piv=[];
+ for(let i=3;i<n-2;i++){let ok=true;
+  for(let j=1;j<=3&&ok;j++)if(cs[i-j].h>=cs[i].h)ok=false;
+  for(let j=1;j<=2&&ok;j++)if(cs[i+j].h>cs[i].h)ok=false;
+  if(ok&&i>n-70)piv.push(i)}
+ if(piv.length<2)return null;
+ const b=piv[piv.length-1];
+ for(let k=piv.length-2;k>=0;k--){
+  const a=piv[k],gap=b-a;if(gap<5||gap>40)continue;
+  const h1=cs[a].h,h2=cs[b].h,top=Math.max(h1,h2);
+  if(Math.abs(h2-h1)>P.tol*A)continue;
+  const mid=cs.slice(a+1,b),lo=Math.min(...mid.map(x=>x.l)),mh=Math.max(...mid.map(x=>x.h));
+  const range=top-lo;
+  if(mh>h1+P.tol*A||range<0.8*A||range>6*A)continue;
+  const pre=Math.min(...cs.slice(Math.max(0,a-15),a).map(x=>x.l));
+  if(h1-pre<1.5*A)continue;
+  const v1=sum(cs.slice(a-1,a+2),x=>x.v),v2=sum(cs.slice(b-1,b+2),x=>x.v);
+  if(P.fv&&v2>P.vr*v1)continue;
+  let trig=-1,bad=false;
+  for(let j=b+1;j<n;j++){
+   if(cs[j].c>top+0.5*A){bad=true;break}
+   if(cs[j].c<cs[b].l){trig=j;break}}
+  if(bad)continue;
+  const age=trig>=0?n-1-trig:null;
+  let state=null;
+  if(trig>=0&&age<=P.age)state='SEÑAL';
+  else if(trig<0&&n-1-b<=6)state='VIGILAR';
+  if(!state)continue;
+  const ref=state==='SEÑAL'?mark:cs[b].l;
+  const SL=top+0.2*A,risk=SL-ref;
+  if(risk<=0||mark>=SL)continue;
+  let TP1=lo<ref-risk?lo:ref-1.5*risk;
+  if(TP1>=ref||(state==='SEÑAL'&&mark<=TP1))continue;
+  const TP2=ref-Math.max(range,(ref-TP1)*1.8);
+  return{state,a,b,trig,age,h1,h2,top,lo,v1,v2,A,ref,SL,TP1,TP2,
+   R1:(ref-TP1)/risk,R2:(ref-TP2)/risk,size:P.risk/risk,close:trig>=0?cs[trig].c:null}}
+ return null}
+
+function chart(cs,s){
+ const v=cs.slice(-45),off=cs.length-45,W=300,H=130;
+ const lo=Math.min(...v.map(x=>x.l),s.TP1),hi=Math.max(...v.map(x=>x.h),s.SL);
+ const pad=(hi-lo)*0.05,y0=lo-pad,y1=hi+pad,Y=p=>H-(p-y0)/(y1-y0)*H,bw=W/45;
+ let g='';
+ v.forEach((x,i)=>{const c=x.c>=x.o?'#26a69a':'#ef5350',cx=i*bw+bw/2;
+  g+=`<line x1="${cx}" x2="${cx}" y1="${Y(x.h)}" y2="${Y(x.l)}" stroke="${c}"/>`+
+  `<rect x="${cx-bw*0.32}" y="${Y(Math.max(x.o,x.c))}" width="${bw*0.64}" height="${Math.max(1,Math.abs(Y(x.o)-Y(x.c)))}" fill="${c}"/>`});
+ const L=(p,c,t)=>`<line x1="0" x2="${W}" y1="${Y(p)}" y2="${Y(p)}" stroke="${c}" stroke-dasharray="4 3" stroke-width="1"/><text x="${W-2}" y="${Y(p)-2}" fill="${c}" font-size="8" text-anchor="end">${t} ${fmt(p)}</text>`;
+ const mk=i=>i>=off?`<circle cx="${(i-off)*bw+bw/2}" cy="${Y(cs[i].h)-4}" r="3" fill="#e3b341"/>`:'';
+ return`<svg viewBox="0 0 ${W} ${H}">${g}${L(s.SL,'#ef5350','SL')}${L(s.ref,'#e6edf3','Entrada')}${L(s.TP1,'#26a69a','TP1')}${mk(s.a)}${mk(s.b)}</svg>`}
+
+function copy(t){const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();
+ try{document.execCommand('copy')}catch(e){}x.remove();navigator.clipboard&&navigator.clipboard.writeText(t).catch(()=>{})}
+
+async function scan(){
+ $('out').innerHTML='';st('Cargando mercados…');
+ const P={tol:+$('tol').value,vr:+$('vr').value,age:+$('age').value,risk:+$('risk').value,fv:$('fv').checked};
+ const dexes=$('dex').value?[$('dex').value]:DEX;let assets=[];
+ for(const d of dexes){try{
+  const [m,c]=await post({type:'metaAndAssetCtxs',dex:d});
+  m.universe.forEach((u,i)=>{if(u.isDelisted)return;
+   const base=u.name.split(':').pop().toUpperCase();
+   if(!$('cr').checked&&CRYPTO.has(base))return;
+   assets.push({name:u.name,mark:+c[i].markPx,vol:+c[i].dayNtlVlm})})}catch(e){}}
+ assets.sort((a,b)=>b.vol-a.vol);assets=assets.slice(0,+$('top').value);
+ if(!assets.length){st('No se pudo cargar ningún mercado. Revisa la conexión.');return}
+ const now=Date.now();let done=0,err=0,found=[];
+ const q=[...assets];
+ async function worker(){while(q.length){const a=q.shift();
+  try{const r=await post({type:'candleSnapshot',req:{coin:a.name,interval:'1h',startTime:now-300*3600e3,endTime:now}});
+   const cs=r.map(k=>({t:k.t,T:k.T,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v})).filter(k=>k.T<now);
+   const s=analyze(cs,a.mark,P);if(s)found.push({a,cs,s})}catch(e){err++}
+  done++;st(`Analizando ${done}/${assets.length}…`);
+  await new Promise(r=>setTimeout(r,120))}}
+ await Promise.all([worker(),worker(),worker(),worker()]);
+ found.sort((x,y)=>(x.s.state==='SEÑAL'?0:1)-(y.s.state==='SEÑAL'?0:1)||(x.s.age??9)-(y.s.age??9));
+ st(`${found.length} resultado(s) en ${assets.length} activos`+(err?` · ${err} sin datos`:''));
+ if(!found.length)$('out').innerHTML='<p class="ds">Sin patrones ahora. Puedes subir la tolerancia o desactivar el filtro de volumen.</p>';
+ found.forEach(({a,cs,s})=>{
+  const el=document.createElement('div');el.className='card'+(s.state==='SEÑAL'?'':' w');
+  const d=s.state==='SEÑAL'?`Confirmada hace ${s.age} vela(s) · cierre señal ${fmt(s.close)} · precio ahora ${fmt(a.mark)}`:`Máximo 2 formado, falta cerrar bajo ${fmt(s.ref)} · precio ahora ${fmt(a.mark)}`;
+  el.innerHTML=`<div class="hd"><b>${a.name}</b><span class="tag">${s.state==='SEÑAL'?'VENDER':'VIGILAR'}</span></div>
+  <div class="ds">${d}<br>Máx1 ${fmt(s.h1)} · Máx2 ${fmt(s.h2)} · volumen 2.º = ${(s.v2/s.v1*100).toFixed(0)}% del 1.º</div>
+  <div class="g"><div><span>Entrada </span>${fmt(s.ref)}</div><div><span>SL </span>${fmt(s.SL)} (+${((s.SL/s.ref-1)*100).toFixed(2)}%)</div>
+  <div><span>TP1 </span>${fmt(s.TP1)} (${s.R1.toFixed(1)}R)</div><div><span>TP2 </span>${fmt(s.TP2)} (${s.R2.toFixed(1)}R)</div>
+  <div><span>Tamaño </span>${s.size.toFixed(4)}</div><div><span>Valor </span>${(s.size*s.ref).toFixed(0)} $</div></div>
+  ${chart(cs,s)}
+  <div class="bt"><a href="https://app.hyperliquid.xyz/trade/${a.name}" target="_blank">Abrir en Hyperliquid</a>
+  <button data-c="${fmt(s.ref)}">Copiar entrada</button><button data-c="${fmt(s.SL)}">Copiar SL</button>
+  <button data-c="${fmt(s.TP1)}">Copiar TP1</button><button data-c="${fmt(s.TP2)}">Copiar TP2</button>
+  <button data-c="${s.size.toFixed(4)}">Copiar tamaño</button></div>`;
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{copy(b.dataset.c);const t=b.textContent;b.textContent='Copiado';setTimeout(()=>b.textContent=t,900)});
+  $('out').appendChild(el)})}
+$('go').onclick=()=>scan().catch(e=>st('Error: '+e.message));
+</script></body></html>
